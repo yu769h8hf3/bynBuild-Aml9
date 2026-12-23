@@ -31,13 +31,14 @@ jobs:
           flutter create --platforms=android --org com.animematerial --project-name anime_material .
           rm -rf test
 
-      - name: Copy custom Kotlin MainActivity
+      - name: Copy custom Kotlin files
         run: |
-          TARGET="android/app/src/main/kotlin/com/animematerial/anime_material/MainActivity.kt"
-          mkdir -p "$(dirname "$TARGET")"
-          cp android_native/MainActivity.kt "$TARGET"
+          TARGET_DIR="android/app/src/main/kotlin/com/animematerial/anime_material"
+          mkdir -p "$TARGET_DIR"
+          cp android_native/MainActivity.kt "$TARGET_DIR/MainActivity.kt"
+          cp android_native/AnimeNotificationListener.kt "$TARGET_DIR/AnimeNotificationListener.kt"
 
-      - name: Configure AndroidManifest for Launcher
+      - name: Configure AndroidManifest for Launcher and Notification Listener
         run: |
           python3 - << 'PY'
           from pathlib import Path
@@ -46,16 +47,15 @@ jobs:
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           text = manifest_path.read_text(encoding="utf-8")
 
-          # Add required permissions before <application
           perms = [
               '<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />',
               '<uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />',
+              '<uses-permission android:name="android.permission.WRITE_SETTINGS" />',
           ]
           for perm in perms:
               if perm not in text:
                   text = text.replace("<application", f"    {perm}\n    <application", 1)
 
-          # Set Arabic app label
           text = re.sub(
               r'android:label="[^"]*"',
               'android:label="انيمي ماتريال"',
@@ -63,7 +63,6 @@ jobs:
               count=1,
           )
 
-          # Add HOME and DEFAULT categories to launcher intent-filter
           if 'android.intent.category.HOME' not in text:
               text = text.replace(
                   '<category android:name="android.intent.category.LAUNCHER"/>',
@@ -71,13 +70,26 @@ jobs:
                   1,
               )
 
-          # Add stateNotNeeded="true" for smooth home launcher behavior
           if 'android:stateNotNeeded=' not in text:
               text = text.replace(
                   'android:launchMode="singleTop"',
                   'android:launchMode="singleTask"\n            android:stateNotNeeded="true"',
                   1,
               )
+
+          service_block = (
+              "\n        <service\n"
+              '            android:name=".AnimeNotificationListener"\n'
+              '            android:label="إشعارات انيمي ماتريال"\n'
+              '            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"\n'
+              '            android:exported="true">\n'
+              "            <intent-filter>\n"
+              '                <action android:name="android.service.notification.NotificationListenerService" />\n'
+              "            </intent-filter>\n"
+              "        </service>\n"
+          )
+          if 'AnimeNotificationListener' not in text:
+              text = text.replace('</application>', f'{service_block}    </application>', 1)
 
           manifest_path.write_text(text, encoding="utf-8")
           print("Updated AndroidManifest.xml successfully.")

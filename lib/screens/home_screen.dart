@@ -5,8 +5,10 @@ import '../models/app_info.dart';
 import '../services/launcher_service.dart';
 import '../widgets/animated_background.dart';
 import '../widgets/anime_theme.dart';
+import '../widgets/control_center_shade.dart';
 import '../widgets/glass_app_icon.dart';
 import '../widgets/glass_box.dart';
+import '../widgets/lock_screen_overlay.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -18,15 +20,23 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   static const String _kThemeKey = 'anime_theme_id';
+  static const String _kWallpaperKey = 'anime_wallpaper_idx';
+  static const String _kLockClockKey = 'lock_clock_idx';
+  static const String _kLockOnStartKey = 'lock_on_start';
   static const String _kBlurKey = 'glass_blur';
   static const String _kParticlesKey = 'show_particles';
   static const String _kIconStyleKey = 'icon_style';
+  static const String _kIconTintKey = 'icon_tint_mode';
   static const String _kHomePinsKey = 'home_pinned_pkgs';
   static const String _kDockPinsKey = 'dock_pinned_pkgs';
 
   late final AnimationController _drawerController;
   late final Animation<double> _drawerFade;
   late final Animation<Offset> _drawerSlide;
+
+  late final AnimationController _shadeController;
+  late final Animation<double> _shadeFade;
+  late final Animation<Offset> _shadeSlide;
 
   late final AnimationController _pulseController;
   late final Animation<double> _pulseAnim;
@@ -46,14 +56,21 @@ class _HomeScreenState extends State<HomeScreen>
   bool _loading = true;
   bool _isDefaultLauncher = true;
   bool _drawerOpen = false;
+  bool _shadeOpen = false;
+  bool _locked = false;
+  bool _lockOnStart = false;
+  int _shadeTab = 1;
   bool _sortAscending = true;
   String _searchQuery = '';
   String? _errorMsg;
 
   AnimeTheme _theme = AnimeTheme.presets.first;
+  AnimeWallpaper _wallpaper = AnimeWallpaper.sakuraNight;
+  LockClockStyle _lockClockStyle = LockClockStyle.vertical;
   double _blur = 18.0;
   bool _showParticles = true;
   GlassIconStyle _iconStyle = GlassIconStyle.rounded;
+  IconTintMode _iconTintMode = IconTintMode.glassTint;
 
   static const List<String> _weekdaysAr = [
     'الإثنين',
@@ -100,6 +117,21 @@ class _HomeScreenState extends State<HomeScreen>
       CurvedAnimation(parent: _drawerController, curve: Curves.easeOutCubic),
     );
 
+    _shadeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 340),
+    );
+    _shadeFade = CurvedAnimation(
+      parent: _shadeController,
+      curve: Curves.easeOutCubic,
+    );
+    _shadeSlide = Tween<Offset>(
+      begin: const Offset(0, -0.22),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(parent: _shadeController, curve: Curves.easeOutCubic),
+    );
+
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2800),
@@ -125,6 +157,7 @@ class _HomeScreenState extends State<HomeScreen>
     _clockTimer?.cancel();
     _batteryTimer?.cancel();
     _drawerController.dispose();
+    _shadeController.dispose();
     _pulseController.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
@@ -153,21 +186,42 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final prefs = await SharedPreferences.getInstance();
       final themeId = prefs.getString(_kThemeKey);
+      final wpIdx = prefs.getInt(_kWallpaperKey);
+      final clockIdx = prefs.getInt(_kLockClockKey);
+      final lockOnStart = prefs.getBool(_kLockOnStartKey);
       final blur = prefs.getDouble(_kBlurKey);
       final particles = prefs.getBool(_kParticlesKey);
       final styleIdx = prefs.getInt(_kIconStyleKey);
+      final tintIdx = prefs.getInt(_kIconTintKey);
       final homePins = prefs.getStringList(_kHomePinsKey);
       final dockPins = prefs.getStringList(_kDockPinsKey);
 
       if (!mounted) return;
       setState(() {
         _theme = AnimeTheme.byId(themeId);
+        if (wpIdx != null && wpIdx >= 0 && wpIdx < AnimeWallpaper.values.length) {
+          _wallpaper = AnimeWallpaper.values[wpIdx];
+        }
+        if (clockIdx != null &&
+            clockIdx >= 0 &&
+            clockIdx < LockClockStyle.values.length) {
+          _lockClockStyle = LockClockStyle.values[clockIdx];
+        }
+        if (lockOnStart != null) {
+          _lockOnStart = lockOnStart;
+          _locked = lockOnStart;
+        }
         if (blur != null) _blur = blur.clamp(6.0, 28.0);
         if (particles != null) _showParticles = particles;
         if (styleIdx != null &&
             styleIdx >= 0 &&
             styleIdx < GlassIconStyle.values.length) {
           _iconStyle = GlassIconStyle.values[styleIdx];
+        }
+        if (tintIdx != null &&
+            tintIdx >= 0 &&
+            tintIdx < IconTintMode.values.length) {
+          _iconTintMode = IconTintMode.values[tintIdx];
         }
         _homePins = homePins ?? [];
         _dockPins = dockPins ?? [];
@@ -179,9 +233,13 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_kThemeKey, _theme.id);
+      await prefs.setInt(_kWallpaperKey, _wallpaper.index);
+      await prefs.setInt(_kLockClockKey, _lockClockStyle.index);
+      await prefs.setBool(_kLockOnStartKey, _lockOnStart);
       await prefs.setDouble(_kBlurKey, _blur);
       await prefs.setBool(_kParticlesKey, _showParticles);
       await prefs.setInt(_kIconStyleKey, _iconStyle.index);
+      await prefs.setInt(_kIconTintKey, _iconTintMode.index);
       await prefs.setStringList(_kHomePinsKey, _homePins);
       await prefs.setStringList(_kDockPinsKey, _dockPins);
     } catch (_) {}
@@ -244,6 +302,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _openDrawer({bool focusSearch = false}) {
+    if (_shadeOpen) _closeShade();
     if (!_drawerOpen) {
       setState(() => _drawerOpen = true);
       _drawerController.forward();
@@ -266,6 +325,23 @@ class _HomeScreenState extends State<HomeScreen>
             _searchQuery = '';
           });
         }
+      });
+    }
+  }
+
+  void _openShade({int tab = 1}) {
+    if (_drawerOpen) _closeDrawer();
+    setState(() {
+      _shadeTab = tab;
+      _shadeOpen = true;
+    });
+    _shadeController.forward(from: 0.0);
+  }
+
+  void _closeShade() {
+    if (_shadeOpen) {
+      _shadeController.reverse().then((_) {
+        if (mounted) setState(() => _shadeOpen = false);
       });
     }
   }
@@ -503,206 +579,364 @@ class _HomeScreenState extends State<HomeScreen>
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 18),
-              child: GlassBox(
-                blur: _blur + 6,
-                opacity: 0.24,
-                borderRadius: 30,
-                tintColor: _theme.bgColors.first,
-                borderColor: _theme.primary.withValues(alpha: 0.42),
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.auto_awesome_rounded,
-                            color: _theme.accent, size: 22),
-                        const SizedBox(width: 10),
-                        const Text(
-                          'تخصيص انيمي ماتريال',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'المظهر اللوني',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.8),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: AnimeTheme.presets.map((t) {
-                        final selected = t.id == _theme.id;
-                        return GestureDetector(
-                          onTap: () {
-                            setState(() => _theme = t);
-                            setModalState(() {});
-                            _savePrefs();
-                          },
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 220),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(18),
-                              gradient: LinearGradient(
-                                colors: selected
-                                    ? [t.primary, t.secondary]
-                                    : [
-                                        Colors.white.withValues(alpha: 0.12),
-                                        Colors.white.withValues(alpha: 0.06),
-                                      ],
+            return DraggableScrollableSheet(
+              initialChildSize: 0.78,
+              minChildSize: 0.5,
+              maxChildSize: 0.92,
+              expand: false,
+              builder: (_, scrollCtrl) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+                  child: GlassBox(
+                    blur: _blur + 6,
+                    opacity: 0.24,
+                    borderRadius: 30,
+                    tintColor: _theme.bgColors.first,
+                    borderColor: _theme.primary.withValues(alpha: 0.42),
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                    child: SingleChildScrollView(
+                      controller: scrollCtrl,
+                      physics: const BouncingScrollPhysics(),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.auto_awesome_rounded,
+                                  color: _theme.accent, size: 22),
+                              const SizedBox(width: 10),
+                              const Text(
+                                'تخصيص انيمي ماتريال',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                              border: Border.all(
-                                color: selected
-                                    ? Colors.white.withValues(alpha: 0.7)
-                                    : Colors.white.withValues(alpha: 0.2),
-                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          _sectionTitle('خلفيات أنيمي حية (متحركة)'),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 68,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: AnimeWallpaper.values.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(width: 8),
+                              itemBuilder: (_, i) {
+                                final wp = AnimeWallpaper.values[i];
+                                final selected = wp == _wallpaper;
+                                return GestureDetector(
+                                  onTap: () {
+                                    setState(() => _wallpaper = wp);
+                                    setModalState(() {});
+                                    _savePrefs();
+                                  },
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 220),
+                                    width: 102,
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(18),
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: wp.previewColors,
+                                      ),
+                                      border: Border.all(
+                                        color: selected
+                                            ? Colors.white
+                                            : Colors.white
+                                                .withValues(alpha: 0.22),
+                                        width: selected ? 2.2 : 1.0,
+                                      ),
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.bottomRight,
+                                      child: Text(
+                                        wp.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11.2,
+                                          fontWeight: FontWeight.w700,
+                                          shadows: [
+                                            Shadow(
+                                              color: Colors.black87,
+                                              blurRadius: 6,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
-                            child: Text(
-                              t.name,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                              ),
+                          ),
+                          const SizedBox(height: 14),
+                          _sectionTitle('ساعة شاشة القفل المتحركة'),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: LockClockStyle.values.map((st) {
+                              final selected = st == _lockClockStyle;
+                              return Expanded(
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 3),
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      setState(() => _lockClockStyle = st);
+                                      setModalState(() {});
+                                      _savePrefs();
+                                    },
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 200),
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 9),
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(14),
+                                        color: selected
+                                            ? _theme.primary
+                                                .withValues(alpha: 0.44)
+                                            : Colors.white
+                                                .withValues(alpha: 0.1),
+                                        border: Border.all(
+                                          color: selected
+                                              ? _theme.accent
+                                              : Colors.white
+                                                  .withValues(alpha: 0.2),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        st.label,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'إظهار شاشة القفل عند تشغيل التطبيق',
+                              style:
+                                  TextStyle(color: Colors.white, fontSize: 13),
                             ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'شكل الأيقونات الزجاجية',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.8),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        _styleChip(
-                          label: 'مربع زجاجي',
-                          value: GlassIconStyle.rounded,
-                          setModalState: setModalState,
-                        ),
-                        const SizedBox(width: 8),
-                        _styleChip(
-                          label: 'دائري',
-                          value: GlassIconStyle.circle,
-                          setModalState: setModalState,
-                        ),
-                        const SizedBox(width: 8),
-                        _styleChip(
-                          label: 'عائم ناعم',
-                          value: GlassIconStyle.floating,
-                          setModalState: setModalState,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Text(
-                          'قوة تأثير الزجاج',
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.8),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          '${_blur.round()}',
-                          style: TextStyle(
-                            color: _theme.accent,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Slider(
-                      value: _blur,
-                      min: 6,
-                      max: 28,
-                      activeColor: _theme.primary,
-                      inactiveColor: Colors.white.withValues(alpha: 0.2),
-                      onChanged: (v) {
-                        setState(() => _blur = v);
-                        setModalState(() {});
-                      },
-                      onChangeEnd: (_) => _savePrefs(),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'جزيئات وبتلات متحركة',
-                        style: TextStyle(color: Colors.white, fontSize: 13.5),
-                      ),
-                      activeColor: _theme.primary,
-                      value: _showParticles,
-                      onChanged: (v) {
-                        setState(() => _showParticles = v);
-                        setModalState(() {});
-                        _savePrefs();
-                      },
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _glassButton(
-                            icon: Icons.home_rounded,
-                            label: 'تعيين كواجهة افتراضية',
-                            primary: true,
-                            onTap: () {
-                              Navigator.pop(ctx);
-                              LauncherService.openDefaultLauncherSettings();
+                            activeColor: _theme.primary,
+                            value: _lockOnStart,
+                            onChanged: (v) {
+                              setState(() => _lockOnStart = v);
+                              setModalState(() {});
+                              _savePrefs();
                             },
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _glassButton(
-                            icon: Icons.refresh_rounded,
-                            label: 'إعادة الترتيب',
-                            primary: false,
-                            onTap: () async {
-                              Navigator.pop(ctx);
-                              setState(() {
-                                _homePins = [];
-                                _dockPins = [];
-                              });
-                              await _loadApps();
+                          const SizedBox(height: 8),
+                          _sectionTitle('المظهر اللوني'),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: AnimeTheme.presets.map((t) {
+                              final selected = t.id == _theme.id;
+                              return GestureDetector(
+                                onTap: () {
+                                  setState(() => _theme = t);
+                                  setModalState(() {});
+                                  _savePrefs();
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 220),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(18),
+                                    gradient: LinearGradient(
+                                      colors: selected
+                                          ? [t.primary, t.secondary]
+                                          : [
+                                              Colors.white
+                                                  .withValues(alpha: 0.12),
+                                              Colors.white
+                                                  .withValues(alpha: 0.06),
+                                            ],
+                                    ),
+                                    border: Border.all(
+                                      color: selected
+                                          ? Colors.white.withValues(alpha: 0.7)
+                                          : Colors.white.withValues(alpha: 0.2),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    t.name,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 14),
+                          _sectionTitle('شكل الأيقونات'),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              _styleChip(
+                                label: 'مربع',
+                                value: GlassIconStyle.rounded,
+                                setModalState: setModalState,
+                              ),
+                              const SizedBox(width: 6),
+                              _styleChip(
+                                label: 'دائري',
+                                value: GlassIconStyle.circle,
+                                setModalState: setModalState,
+                              ),
+                              const SizedBox(width: 6),
+                              _styleChip(
+                                label: 'ناعم',
+                                value: GlassIconStyle.capsule,
+                                setModalState: setModalState,
+                              ),
+                              const SizedBox(width: 6),
+                              _styleChip(
+                                label: 'عائم',
+                                value: GlassIconStyle.floating,
+                                setModalState: setModalState,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          _sectionTitle('نمط أيقونات Glassify'),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              _tintChip(
+                                label: 'أصلي',
+                                value: IconTintMode.original,
+                                setModalState: setModalState,
+                              ),
+                              const SizedBox(width: 8),
+                              _tintChip(
+                                label: 'جلاسيفاي',
+                                value: IconTintMode.glassTint,
+                                setModalState: setModalState,
+                              ),
+                              const SizedBox(width: 8),
+                              _tintChip(
+                                label: 'نيون جلاس',
+                                value: IconTintMode.neonGlow,
+                                setModalState: setModalState,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              _sectionTitle('قوة تأثير الزجاج'),
+                              const Spacer(),
+                              Text(
+                                '${_blur.round()}',
+                                style: TextStyle(
+                                  color: _theme.accent,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Slider(
+                            value: _blur,
+                            min: 6,
+                            max: 28,
+                            activeColor: _theme.primary,
+                            inactiveColor: Colors.white.withValues(alpha: 0.2),
+                            onChanged: (v) {
+                              setState(() => _blur = v);
+                              setModalState(() {});
+                            },
+                            onChangeEnd: (_) => _savePrefs(),
+                          ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'جزيئات وبتلات متحركة',
+                              style: TextStyle(
+                                  color: Colors.white, fontSize: 13.5),
+                            ),
+                            activeColor: _theme.primary,
+                            value: _showParticles,
+                            onChanged: (v) {
+                              setState(() => _showParticles = v);
+                              setModalState(() {});
+                              _savePrefs();
                             },
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _glassButton(
+                                  icon: Icons.lock_outline_rounded,
+                                  label: 'عرض شاشة القفل',
+                                  primary: true,
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    setState(() => _locked = true);
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _glassButton(
+                                  icon: Icons.home_rounded,
+                                  label: 'واجهة افتراضية',
+                                  primary: false,
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    LauncherService.openDefaultLauncherSettings();
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
             );
           },
         );
       },
+    );
+  }
+
+  Widget _sectionTitle(String title) {
+    return Text(
+      title,
+      style: TextStyle(
+        color: Colors.white.withValues(alpha: 0.85),
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+      ),
     );
   }
 
@@ -726,7 +960,7 @@ class _HomeScreenState extends State<HomeScreen>
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             color: selected
-                ? _theme.primary.withValues(alpha: 0.38)
+                ? _theme.primary.withValues(alpha: 0.42)
                 : Colors.white.withValues(alpha: 0.1),
             border: Border.all(
               color: selected
@@ -738,7 +972,48 @@ class _HomeScreenState extends State<HomeScreen>
             label,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 12,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tintChip({
+    required String label,
+    required IconTintMode value,
+    required StateSetter setModalState,
+  }) {
+    final selected = _iconTintMode == value;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          setState(() => _iconTintMode = value);
+          setModalState(() {});
+          _savePrefs();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            color: selected
+                ? _theme.secondary.withValues(alpha: 0.44)
+                : Colors.white.withValues(alpha: 0.1),
+            border: Border.all(
+              color: selected
+                  ? _theme.accent.withValues(alpha: 0.85)
+                  : Colors.white.withValues(alpha: 0.2),
+            ),
+          ),
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11.5,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -808,11 +1083,15 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   Widget build(BuildContext context) {
+    final bool overlayOpen = _drawerOpen || _shadeOpen || _locked;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_drawerOpen) {
+        if (_locked) return;
+        if (_shadeOpen) {
+          _closeShade();
+        } else if (_drawerOpen) {
           _closeDrawer();
         }
       },
@@ -823,30 +1102,33 @@ class _HomeScreenState extends State<HomeScreen>
           children: [
             AnimatedAnimeBackground(
               theme: _theme,
+              wallpaper: _wallpaper,
               showParticles: _showParticles,
             ),
             SafeArea(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onVerticalDragEnd: (details) {
-                  if (!_drawerOpen && (details.primaryVelocity ?? 0) < -300) {
+                  final v = details.primaryVelocity ?? 0;
+                  if (!overlayOpen && v < -300) {
                     _openDrawer();
-                  } else if (_drawerOpen &&
-                      (details.primaryVelocity ?? 0) > 350) {
+                  } else if (!overlayOpen && v > 320) {
+                    _openShade(tab: 1);
+                  } else if (_drawerOpen && v > 350) {
                     _closeDrawer();
                   }
                 },
                 child: AnimatedOpacity(
-                  opacity: _drawerOpen ? 0.0 : 1.0,
+                  opacity: overlayOpen ? 0.0 : 1.0,
                   duration: const Duration(milliseconds: 240),
                   child: IgnorePointer(
-                    ignoring: _drawerOpen,
+                    ignoring: overlayOpen,
                     child: _buildHomeContent(),
                   ),
                 ),
               ),
             ),
-            if (_drawerOpen)
+            if (_drawerOpen && !_locked)
               SafeArea(
                 child: FadeTransition(
                   opacity: _drawerFade,
@@ -854,6 +1136,35 @@ class _HomeScreenState extends State<HomeScreen>
                     position: _drawerSlide,
                     child: _buildAppDrawer(),
                   ),
+                ),
+              ),
+            if (_shadeOpen && !_locked)
+              SafeArea(
+                child: FadeTransition(
+                  opacity: _shadeFade,
+                  child: SlideTransition(
+                    position: _shadeSlide,
+                    child: ControlCenterShade(
+                      theme: _theme,
+                      blur: _blur,
+                      battery: _battery,
+                      initialTab: _shadeTab,
+                      onClose: _closeShade,
+                    ),
+                  ),
+                ),
+              ),
+            if (_locked)
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 300),
+                child: LockScreenOverlay(
+                  key: const ValueKey('lock_overlay'),
+                  theme: _theme,
+                  blur: _blur,
+                  battery: _battery,
+                  clockStyle: _lockClockStyle,
+                  onUnlock: () => setState(() => _locked = false),
+                  onOpenNotifications: () => _openShade(tab: 0),
                 ),
               ),
           ],
@@ -931,39 +1242,38 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
         const Spacer(),
-        if (_battery.level >= 0)
-          GlassBox(
+        GestureDetector(
+          onTap: () => setState(() => _locked = true),
+          child: GlassBox(
+            shape: BoxShape.circle,
             blur: _blur * 0.7,
-            opacity: 0.16,
-            borderRadius: 18,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  _battery.isCharging
-                      ? Icons.battery_charging_full_rounded
-                      : Icons.battery_std_rounded,
-                  color: _battery.isCharging
-                      ? const Color(0xFF7BFFB2)
-                      : _theme.accent,
-                  size: 15,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  '${_battery.level}%',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+            opacity: 0.18,
+            padding: const EdgeInsets.all(8),
+            child: const Icon(
+              Icons.lock_outline_rounded,
+              color: Colors.white,
+              size: 17,
             ),
           ),
-        const SizedBox(width: 8),
+        ),
+        const SizedBox(width: 6),
         GestureDetector(
-          onTap: _showSettingsSheet,
+          onTap: () => _openShade(tab: 0),
+          child: GlassBox(
+            shape: BoxShape.circle,
+            blur: _blur * 0.7,
+            opacity: 0.18,
+            padding: const EdgeInsets.all(8),
+            child: Icon(
+              Icons.notifications_rounded,
+              color: _theme.accent,
+              size: 17,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        GestureDetector(
+          onTap: () => _openShade(tab: 1),
           child: GlassBox(
             shape: BoxShape.circle,
             blur: _blur * 0.7,
@@ -972,7 +1282,22 @@ class _HomeScreenState extends State<HomeScreen>
             child: const Icon(
               Icons.tune_rounded,
               color: Colors.white,
-              size: 19,
+              size: 17,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        GestureDetector(
+          onTap: _showSettingsSheet,
+          child: GlassBox(
+            shape: BoxShape.circle,
+            blur: _blur * 0.7,
+            opacity: 0.18,
+            padding: const EdgeInsets.all(8),
+            child: const Icon(
+              Icons.palette_outlined,
+              color: Colors.white,
+              size: 17,
             ),
           ),
         ),
@@ -989,7 +1314,8 @@ class _HomeScreenState extends State<HomeScreen>
           blur: _blur,
           opacity: 0.15,
           borderRadius: 28,
-          borderColor: Colors.white.withValues(alpha: 0.30 + _pulseAnim.value * 0.12),
+          borderColor:
+              Colors.white.withValues(alpha: 0.30 + _pulseAnim.value * 0.12),
           shadows: [
             BoxShadow(
               color: _theme.primary.withValues(alpha: glow),
@@ -1029,27 +1355,30 @@ class _HomeScreenState extends State<HomeScreen>
               ],
             ),
           ),
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [_theme.primary, _theme.secondary],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: _theme.primary.withValues(alpha: 0.45),
-                  blurRadius: 16,
+          GestureDetector(
+            onTap: () => _openShade(tab: 1),
+            child: Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [_theme.primary, _theme.secondary],
                 ),
-              ],
-            ),
-            child: const Icon(
-              Icons.blur_on_rounded,
-              color: Colors.white,
-              size: 28,
+                boxShadow: [
+                  BoxShadow(
+                    color: _theme.primary.withValues(alpha: 0.45),
+                    blurRadius: 16,
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.blur_on_rounded,
+                color: Colors.white,
+                size: 28,
+              ),
             ),
           ),
         ],
@@ -1157,6 +1486,7 @@ class _HomeScreenState extends State<HomeScreen>
             app: app,
             theme: _theme,
             style: _iconStyle,
+            tintMode: _iconTintMode,
             blur: _blur,
             onTap: () => _launch(app),
             onLongPress: () => _showAppActions(app),
@@ -1216,7 +1546,7 @@ class _HomeScreenState extends State<HomeScreen>
             },
           ),
           Text(
-            'اسحب للأعلى لكل التطبيقات',
+            'اسحب للأعلى للتطبيقات • للأسفل للتحكم والإشعارات',
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.65),
               fontSize: 11,
@@ -1249,6 +1579,7 @@ class _HomeScreenState extends State<HomeScreen>
                   app: app,
                   theme: _theme,
                   style: _iconStyle,
+                  tintMode: _iconTintMode,
                   blur: _blur,
                   iconSize: 52,
                   showLabel: false,
@@ -1299,6 +1630,7 @@ class _HomeScreenState extends State<HomeScreen>
                   app: app,
                   theme: _theme,
                   style: _iconStyle,
+                  tintMode: _iconTintMode,
                   blur: _blur,
                   iconSize: 52,
                   showLabel: false,
@@ -1445,6 +1777,7 @@ class _HomeScreenState extends State<HomeScreen>
                           app: app,
                           theme: _theme,
                           style: _iconStyle,
+                          tintMode: _iconTintMode,
                           blur: _blur,
                           onTap: () => _launch(app),
                           onLongPress: () => _showAppActions(app),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
-enum GlassIconStyle { rounded, circle, floating }
+enum GlassIconStyle { rounded, circle, capsule, floating }
+
+enum IconTintMode { original, glassTint, neonGlow }
 
 class AnimeTheme {
   final String id;

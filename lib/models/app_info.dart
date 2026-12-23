@@ -39,3 +39,78 @@ class BatteryInfo {
     );
   }
 }
+
+class ControlState {
+  final double volume;
+  final int ringerMode;
+  final double brightness;
+  final bool canWriteBrightness;
+  final bool flashlightOn;
+  final bool notificationAccess;
+
+  const ControlState({
+    required this.volume,
+    required this.ringerMode,
+    required this.brightness,
+    required this.canWriteBrightness,
+    required this.flashlightOn,
+    required this.notificationAccess,
+  });
+
+  factory ControlState.initial() => const ControlState(
+        volume: 0.5,
+        ringerMode: 2,
+        brightness: 0.6,
+        canWriteBrightness: false,
+        flashlightOn: false,
+        notificationAccess: false,
+      );
+
+  factory ControlState.fromMap(Map<dynamic, dynamic>? map) {
+    if (map == null) return ControlState.initial();
+    return ControlState(
+      volume: ((map['volume'] as num?)?.toDouble() ?? 0.5).clamp(0.0, 1.0),
+      ringerMode: (map['ringerMode'] as num?)?.toInt() ?? 2,
+      brightness:
+          ((map['brightness'] as num?)?.toDouble() ?? 0.6).clamp(0.05, 1.0),
+      canWriteBrightness: map['canWriteBrightness'] == true,
+      flashlightOn: map['flashlightOn'] == true,
+      notificationAccess: map['notificationAccess'] == true,
+    );
+  }
+}
+
+class AppNotificationItem {
+  final String key;
+  final String packageName;
+  final String appName;
+  final String title;
+  final String text;
+  final int postTime;
+  final int color;
+  final bool isClearable;
+
+  const AppNotificationItem({
+    required this.key,
+    required this.packageName,
+    required this.appName,
+    required this.title,
+    required this.text,
+    required this.postTime,
+    required this.color,
+    required this.isClearable,
+  });
+
+  factory AppNotificationItem.fromMap(Map<dynamic, dynamic> map) {
+    return AppNotificationItem(
+      key: (map['key'] ?? '').toString(),
+      packageName: (map['packageName'] ?? '').toString(),
+      appName: (map['appName'] ?? '').toString(),
+      title: (map['title'] ?? '').toString(),
+      text: (map['text'] ?? '').toString(),
+      postTime: (map['postTime'] as num?)?.toInt() ?? 0,
+      color: (map['color'] as num?)?.toInt() ?? 0,
+      isClearable: map['isClearable'] != false,
+    );
+  }
+}

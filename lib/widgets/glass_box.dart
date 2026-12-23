@@ -18,13 +18,13 @@ class GlassBox extends StatelessWidget {
     super.key,
     required this.child,
     this.borderRadius = 24,
-    this.blur = 18,
+    this.blur = 20,
     this.opacity = 0.14,
     this.padding,
     this.margin,
     this.tintColor,
     this.borderColor,
-    this.borderWidth = 1.1,
+    this.borderWidth = 1.2,
     this.shadows,
     this.shape = BoxShape.rectangle,
   });
@@ -32,8 +32,9 @@ class GlassBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Color baseTint = tintColor ?? Colors.white;
+    final Color topHighlight = Colors.white.withValues(alpha: 0.42);
     final Color edgeColor =
-        borderColor ?? Colors.white.withValues(alpha: 0.28);
+        borderColor ?? Colors.white.withValues(alpha: 0.34);
 
     final decoration = BoxDecoration(
       shape: shape,
@@ -43,33 +44,71 @@ class GlassBox extends StatelessWidget {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
-          baseTint.withValues(alpha: opacity + 0.08),
-          baseTint.withValues(alpha: opacity * 0.65),
+          Colors.white.withValues(alpha: (opacity + 0.14).clamp(0.0, 0.55)),
+          baseTint.withValues(alpha: (opacity * 0.72).clamp(0.0, 0.45)),
+          baseTint.withValues(alpha: (opacity * 0.38).clamp(0.0, 0.35)),
         ],
+        stops: const [0.0, 0.48, 1.0],
       ),
       border: Border.all(
         color: edgeColor,
         width: borderWidth,
       ),
-      boxShadow: shadows,
     );
 
-    final content = BackdropFilter(
+    final innerContent = Stack(
+      children: [
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: shape,
+              borderRadius: shape == BoxShape.circle
+                  ? null
+                  : BorderRadius.circular(borderRadius),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  topHighlight.withValues(alpha: 0.18),
+                  Colors.transparent,
+                  Colors.black.withValues(alpha: 0.08),
+                ],
+                stops: const [0.0, 0.36, 1.0],
+              ),
+            ),
+          ),
+        ),
+        Container(
+          padding: padding,
+          child: child,
+        ),
+      ],
+    );
+
+    final filtered = BackdropFilter(
       filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-      child: Container(
-        padding: padding,
+      child: DecoratedBox(
         decoration: decoration,
-        child: child,
+        child: innerContent,
       ),
     );
 
     return Container(
       margin: margin,
+      decoration: shadows != null
+          ? BoxDecoration(
+              shape: shape,
+              borderRadius: shape == BoxShape.circle
+                  ? null
+                  : BorderRadius.circular(borderRadius),
+              boxShadow: shadows,
+            )
+          : null,
       child: shape == BoxShape.circle
-          ? ClipOval(child: content)
+          ? ClipOval(child: filtered)
           : ClipRRect(
               borderRadius: BorderRadius.circular(borderRadius),
-              child: content,
+              child: filtered,
             ),
     );
   }
